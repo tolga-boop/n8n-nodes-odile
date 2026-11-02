@@ -1,0 +1,28 @@
+{
+  "name": "n8n-nodes-odile",
+  "version": "0.1.0",
+  "description": "Odile Direct for n8n: reach a business by its phone number from a workflow (look it up, leave a message, book a time, call) through the Odile Direct MCP server.",
+  "keywords": ["n8n-community-node-package", "odile", "odile-direct", "mcp", "a2a", "ai-agents"],
+  "license": "MIT",
+  "homepage": "https://odilelabs.com/developers",
+  "author": { "name": "Odile Labs", "email": "hello@odilelabs.com" },
+  "repository": { "type": "git", "url": "git+https://github.com/tolga-boop/n8n-nodes-odile.git" },
+  "engines": { "node": ">=20.15" },
+  "main": "index.js",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc && node scripts/copy-assets.mjs",
+    "test": "node --test test/"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": ["dist/credentials/OdileDirectApi.credentials.js"],
+    "nodes": ["dist/nodes/OdileDirect/OdileDirect.node.js"]
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "n8n-workflow": "^2.16.0",
+    "typescript": "^5.9.0"
+  },
+  "peerDependencies": { "n8n-workflow": "*" }
+}
