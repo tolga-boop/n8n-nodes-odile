@@ -1,28 +1,63 @@
 {
   "name": "n8n-nodes-odile",
-  "version": "0.1.0",
-  "description": "Odile Direct for n8n: reach a business by its phone number from a workflow (look it up, leave a message, book a time, call) through the Odile Direct MCP server.",
-  "keywords": ["n8n-community-node-package", "odile", "odile-direct", "mcp", "a2a", "ai-agents"],
+  "version": "0.2.0",
+  "description": "Odile for n8n: reach a business by its phone number with Odile Direct (look it up, check open times, leave a message, book, read replies) and read the calls and messages your Odile answering lines take.",
+  "keywords": [
+    "n8n-community-node-package",
+    "odile",
+    "odile-direct",
+    "ai-receptionist",
+    "answering-service",
+    "booking",
+    "a2a"
+  ],
   "license": "MIT",
   "homepage": "https://odilelabs.com/developers",
-  "author": { "name": "Odile Labs", "email": "hello@odilelabs.com" },
-  "repository": { "type": "git", "url": "git+https://github.com/tolga-boop/n8n-nodes-odile.git" },
-  "engines": { "node": ">=20.15" },
+  "author": {
+    "name": "Odile Labs",
+    "email": "hello@odilelabs.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tolga-boop/n8n-nodes-odile.git"
+  },
+  "engines": {
+    "node": ">=20.15"
+  },
   "main": "index.js",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "build": "tsc && node scripts/copy-assets.mjs",
+    "build": "n8n-node build",
+    "build:watch": "tsc --watch",
+    "dev": "n8n-node dev",
+    "lint": "n8n-node lint",
+    "lint:fix": "n8n-node lint --fix",
+    "release": "n8n-node release",
+    "prepublishOnly": "n8n-node prerelease",
     "test": "node --test test/"
   },
   "n8n": {
     "n8nNodesApiVersion": 1,
-    "credentials": ["dist/credentials/OdileDirectApi.credentials.js"],
-    "nodes": ["dist/nodes/OdileDirect/OdileDirect.node.js"]
+    "strict": true,
+    "credentials": [
+      "dist/credentials/OdileApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/OdileDirect/OdileDirect.node.js"
+    ]
   },
   "devDependencies": {
+    "@n8n/node-cli": "^1.5.5",
     "@types/node": "^22.0.0",
+    "eslint": "^9.39.4",
     "n8n-workflow": "^2.16.0",
-    "typescript": "^5.9.0"
+    "prettier": "^3.8.3",
+    "release-it": "^21.2.0",
+    "typescript": "^5.9.3"
   },
-  "peerDependencies": { "n8n-workflow": "*" }
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
 }
