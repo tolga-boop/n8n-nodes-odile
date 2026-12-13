@@ -224,6 +224,7 @@ export class OdileDirect implements INodeType {
 				displayName: 'If Nothing Is Open',
 				name: 'fallback',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'Book Nothing', value: 'none' },
 					{ name: 'Leave a Message Instead', value: 'take_message' },
