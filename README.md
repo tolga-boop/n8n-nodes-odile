@@ -22,6 +22,10 @@ Create an **Odile API** credential with your Odile developer API key from [odile
 - **Book Slot**: book one slot exactly as Check Availability returned it.
 - **Book First Available Slot**: try up to five preferred windows in order and book the first open time, or leave a message instead.
 - **Cancel Booking**: cancel a booking with its booking ID and cancel token.
+- **Call by Phone**: an AI assistant phones a business, including one that is not on Odile Direct, and either leaves the person's message (with whoever answers, or on voicemail) or asks up to five questions. Returns a private `status_url`. Turn on **The Person Asked for This Call** only when they did; the assistant says it is an automated AI assistant calling for them.
+- **Get Call Result**: read a call's state, whether it reached someone, the outcome, a summary and its length from that `status_url`.
+
+Calls are a paid pilot: 2.5 credits per answered minute, billed by the second with a 20-second minimum; failed and unanswered calls cost nothing. They need prepaid credits and **Calls to businesses** switched on at [odilelabs.com/developers](https://odilelabs.com/developers#voice). Odile only phones landlines, fixed VoIP and US business VoIP lines, between 08:00 and 21:00 at the business, at most once per number per account per day and 50 calls per account per day. A business that set "no AI calls" is never phoned, and anyone who opts out is never called again.
 
 **Conversation**
 
@@ -40,7 +44,7 @@ Create an **Odile API** credential with your Odile developer API key from [odile
 
 Every send carries an optional **Message ID**. Reuse it only to retry the same request; Odile returns the first result instead of sending twice. A task that does not complete (the business is not listed, a limit was reached) comes back as data with `completed: false`, so a workflow can branch on it.
 
-Each account includes 50 Direct tasks a month: leaving a message, booking and replying count one each; looking a business up, reading open times and reading replies do not count. Only businesses listed on Odile Direct can receive requests.
+Each account includes 50 Direct tasks a month: leaving a message, booking and replying count one each; looking a business up, reading open times and reading replies do not count. Messages, bookings and replies reach businesses listed on Odile Direct; Call by Phone reaches other business lines by phone.
 
 The node can also be used as a tool by n8n's AI Agent.
 

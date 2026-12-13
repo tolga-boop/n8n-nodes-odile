@@ -12,6 +12,16 @@ const http = (statusCode, body) => ({ __http: true, statusCode, body });
 function context(values, responses = [{}], { continueOnFail = false } = {}) {
 	const calls = [];
 	const queue = [...responses];
+	const respond = (credentialType, options) => {
+		calls.push({ credentialType, options });
+		const next = queue.length > 1 ? queue.shift() : queue[0];
+		const statusCode = next && next.__http ? next.statusCode : 200;
+		const body = next && next.__http ? next.body : next;
+		if (statusCode >= 400 && !options.ignoreHttpStatusErrors) {
+			throw Object.assign(new Error(`Request failed with status code ${statusCode}`), { httpCode: String(statusCode) });
+		}
+		return options.returnFullResponse ? { statusCode, body, headers: {} } : body;
+	};
 	return {
 		calls,
 		getInputData: () => [{ json: {} }],
@@ -19,16 +29,8 @@ function context(values, responses = [{}], { continueOnFail = false } = {}) {
 		getNode: () => ({ name: 'Odile', type: 'odileDirect', typeVersion: 1, position: [0, 0], id: 'test' }),
 		continueOnFail: () => continueOnFail,
 		helpers: {
-			httpRequestWithAuthentication: async (credentialType, options) => {
-				calls.push({ credentialType, options });
-				const next = queue.length > 1 ? queue.shift() : queue[0];
-				const statusCode = next && next.__http ? next.statusCode : 200;
-				const body = next && next.__http ? next.body : next;
-				if (statusCode >= 400 && !options.ignoreHttpStatusErrors) {
-					throw Object.assign(new Error(`Request failed with status code ${statusCode}`), { httpCode: String(statusCode) });
-				}
-				return options.returnFullResponse ? { statusCode, body, headers: {} } : body;
-			},
+			httpRequestWithAuthentication: async (credentialType, options) => respond(credentialType, options),
+			httpRequest: async (options) => respond(null, options),
 		},
 	};
 }
@@ -143,6 +145,69 @@ test('a refused task comes back as data a workflow can branch on', async () => {
 	const ctx = context({ resource: 'business', operation: 'checkAvailability', businessId: 'b1', additionalFields: {} }, [refused]);
 	const out = await run(ctx);
 	assert.deepEqual(out[0][0].json, { task_id: 't2', state: 'TASK_STATE_REJECTED', completed: false, message: 'Allowance used', error: 'allowance_exhausted' });
+});
+
+const callValues = (overrides = {}) => ({
+	resource: 'business', operation: 'callByPhone', number: '+15615550199', businessName: 'Corner Hardware',
+	callerName: 'Sam Lee', callbackNumber: '+12025550123', need: 'Sam asks you to call back about a key cutting order.',
+	purpose: 'message', consent: true, additionalFields: {}, ...overrides,
+});
+const working = { jsonrpc: '2.0', id: 1, result: { task: { id: 'dv_task', status: { state: 'TASK_STATE_WORKING' },
+	artifacts: [{ parts: [{ data: { status_url: 'https://api.odilelabs.com/a2a/v1/voice/dv_0123456789abcdef01234567?t=secret' }, mediaType: 'application/json' }] }] } } };
+
+test('Call by Phone sends call_business to the network endpoint with consent, purpose and the person', async () => {
+	const ctx = context(callValues({ additionalFields: { maxSeconds: 180, messageId: 'call-1' } }), [http(202, working)]);
+	const out = await run(ctx);
+	const { options, credentialType } = ctx.calls[0];
+	assert.equal(credentialType, 'odileApi');
+	assert.equal(options.url, 'https://api.odilelabs.com/a2a/v1');
+	assert.equal(options.body.method, 'SendMessage');
+	assert.equal(options.body.params.message.messageId, 'call-1');
+	assert.deepEqual(options.body.params.message.parts[0].data, {
+		skill: 'call_business', number: '+15615550199', business_name: 'Corner Hardware', caller_name: 'Sam Lee',
+		callback_number: '+12025550123', need: 'Sam asks you to call back about a key cutting order.', on_behalf_consent: true,
+		purpose: 'message', max_seconds: 180,
+	});
+	assert.deepEqual(out[0][0].json, { task_id: 'dv_task', state: 'TASK_STATE_WORKING', completed: false,
+		status_url: 'https://api.odilelabs.com/a2a/v1/voice/dv_0123456789abcdef01234567?t=secret' });
+});
+
+test('Call by Phone sends questions only when it asks questions', async () => {
+	const questions = { question: [{ text: 'Are you open on Sunday?' }, { text: '' }, { text: 'Do you cut car keys?' }] };
+	const ask = context(callValues({ purpose: 'information', questions }), [working]);
+	await run(ask);
+	assert.deepEqual(ask.calls[0].options.body.params.message.parts[0].data.questions, ['Are you open on Sunday?', 'Do you cut car keys?']);
+	const message = context(callValues({ purpose: 'message', questions }), [working]);
+	await run(message);
+	assert.equal('questions' in message.calls[0].options.body.params.message.parts[0].data, false);
+});
+
+test('Call by Phone sends nothing unless the person asked for the call', async () => {
+	const ctx = context(callValues({ consent: false }), [working]);
+	await assert.rejects(run(ctx), /asked for/);
+	assert.equal(ctx.calls.length, 0);
+});
+
+test('a refused call comes back as data with the reason', async () => {
+	const refused = { jsonrpc: '2.0', id: 1, result: { task: { id: 'r1', status: { state: 'TASK_STATE_REJECTED' },
+		artifacts: [{ parts: [{ data: { error: 'voice fallback is not switched on for this account', enable_url: 'https://odilelabs.com/developers#voice' }, mediaType: 'application/json' }] }] } } };
+	const out = await run(context(callValues(), [http(403, refused)]));
+	assert.deepEqual(out[0][0].json, { task_id: 'r1', state: 'TASK_STATE_REJECTED', completed: false,
+		error: 'voice fallback is not switched on for this account', enable_url: 'https://odilelabs.com/developers#voice' });
+});
+
+test('Get Call Result reads the status URL without the API key and accepts only Odile call status URLs', async () => {
+	const url = 'https://api.odilelabs.com/a2a/v1/voice/dv_0123456789abcdef01234567?t=secret';
+	const ctx = context({ resource: 'business', operation: 'getCallResult', statusUrl: url }, [{ state: 'completed', reached: true, outcome: 'message_left', delivered_to: 'person' }]);
+	const out = await run(ctx);
+	assert.equal(ctx.calls[0].credentialType, null);
+	assert.equal(ctx.calls[0].options.url, url);
+	assert.equal(out[0][0].json.delivered_to, 'person');
+	for (const bad of ['https://evil.example/a2a/v1/voice/dv_0123456789abcdef01234567?t=x', 'https://api.odilelabs.com/v1/account', 'http://api.odilelabs.com/a2a/v1/voice/dv_0123456789abcdef01234567?t=x']) {
+		const other = context({ resource: 'business', operation: 'getCallResult', statusUrl: bad }, [{}]);
+		await assert.rejects(run(other), /Status URL/);
+		assert.equal(other.calls.length, 0);
+	}
 });
 
 test('a task refused with HTTP 404 (business not on Direct) still comes back as data', async () => {

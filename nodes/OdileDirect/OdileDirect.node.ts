@@ -118,8 +118,10 @@ export class OdileDirect implements INodeType {
 				options: [
 					{ name: 'Book First Available Slot', value: 'bookFirstAvailable', action: 'Book the first open time in preferred windows', description: 'Try up to five preferred windows in order and book the first open time' },
 					{ name: 'Book Slot', value: 'bookSlot', action: 'Book an offered slot', description: 'Book one slot exactly as Check Availability returned it' },
+					{ name: 'Call by Phone', value: 'callByPhone', action: 'Call a business by phone', description: 'An AI assistant phones a business line, including one not on Odile Direct, to leave a message or ask questions. Paid with credits.' },
 					{ name: 'Cancel Booking', value: 'cancelBooking', action: 'Cancel a booking', description: 'Cancel a booking made through Odile Direct' },
 					{ name: 'Check Availability', value: 'checkAvailability', action: 'Check open times', description: 'Read open booking times at a business. Sends nothing to the business.' },
+					{ name: 'Get Call Result', value: 'getCallResult', action: 'Get the result of a phone call', description: 'Read how a Call by Phone went: reached, outcome, summary and length' },
 					{ name: 'Leave Message', value: 'leaveMessage', action: 'Leave a business a message', description: 'Deliver a message to the business for a person' },
 					{ name: 'Look Up', value: 'lookUp', action: 'Look up a business by phone number', description: 'Find a business on Odile Direct by its phone number. Returns listed and business_id, or listed false with a claim link.' },
 				],
@@ -184,7 +186,62 @@ export class OdileDirect implements INodeType {
 				default: '',
 				placeholder: '+15615550123',
 				description: 'The business phone number in E.164 format, as customers dial it',
-				displayOptions: { show: { resource: ['business'], operation: ['lookUp'] } },
+				displayOptions: { show: { resource: ['business'], operation: ['callByPhone', 'lookUp'] } },
+			},
+			{
+				displayName: 'Business Name',
+				name: 'businessName',
+				type: 'string',
+				required: true,
+				default: '',
+				description: 'The business name the assistant uses on the call, up to 120 characters',
+				displayOptions: { show: { resource: ['business'], operation: ['callByPhone'] } },
+			},
+			{
+				displayName: 'Purpose',
+				name: 'purpose',
+				type: 'options',
+				options: [
+					{ name: 'Ask Questions', value: 'information', description: 'Ask up to five questions and return the answers' },
+					{ name: 'Leave a Message', value: 'message', description: 'Give the message to whoever answers, or leave it on voicemail' },
+				],
+				default: 'message',
+				displayOptions: { show: { resource: ['business'], operation: ['callByPhone'] } },
+			},
+			{
+				displayName: 'Questions',
+				name: 'questions',
+				type: 'fixedCollection',
+				typeOptions: { multipleValues: true, maxAllowedFields: 5 },
+				default: {},
+				placeholder: 'Add Question',
+				description: 'Up to five questions, each up to 200 characters',
+				displayOptions: { show: { resource: ['business'], operation: ['callByPhone'], purpose: ['information'] } },
+				options: [
+					{
+						displayName: 'Question',
+						name: 'question',
+						values: [{ displayName: 'Text', name: 'text', type: 'string', default: '', description: 'One question, up to 200 characters' }],
+					},
+				],
+			},
+			{
+				displayName: 'The Person Asked for This Call',
+				name: 'consent',
+				type: 'boolean',
+				required: true,
+				default: false,
+				description: 'Whether the person named below asked for this call. The assistant says it is an automated AI assistant calling for them.',
+				displayOptions: { show: { resource: ['business'], operation: ['callByPhone'] } },
+			},
+			{
+				displayName: 'Status URL',
+				name: 'statusUrl',
+				type: 'string',
+				required: true,
+				default: '',
+				description: 'The status_url that Call by Phone returned. Keep it private.',
+				displayOptions: { show: { resource: ['business'], operation: ['getCallResult'] } },
 			},
 			businessId('business', ['bookFirstAvailable', 'bookSlot', 'cancelBooking', 'checkAvailability', 'leaveMessage']),
 			{
@@ -219,7 +276,7 @@ export class OdileDirect implements INodeType {
 					},
 				],
 			},
-			...person(['bookFirstAvailable', 'bookSlot', 'leaveMessage']),
+			...person(['bookFirstAvailable', 'bookSlot', 'callByPhone', 'leaveMessage']),
 			{
 				displayName: 'If Nothing Is Open',
 				name: 'fallback',
@@ -257,9 +314,10 @@ export class OdileDirect implements INodeType {
 				type: 'collection',
 				placeholder: 'Add Field',
 				default: {},
-				displayOptions: { show: { resource: ['business'], operation: ['bookSlot', 'cancelBooking', 'checkAvailability', 'leaveMessage'] } },
+				displayOptions: { show: { resource: ['business'], operation: ['bookSlot', 'callByPhone', 'cancelBooking', 'checkAvailability', 'leaveMessage'] } },
 				options: [
 					{ displayName: 'Date', name: 'date', type: 'string', default: '', placeholder: '2026-12-31', description: "Day to check, as YYYY-MM-DD in the business's time zone (Check Availability)" },
+					{ displayName: 'Max Seconds', name: 'maxSeconds', type: 'number', typeOptions: { minValue: 60, maxValue: 600 }, default: 120, description: 'Longest call to fund, 60 to 600 seconds (Call by Phone). A message call reserves 120 unless you set this.' },
 					{ displayName: 'Message ID', name: 'messageId', type: 'string', default: '', description: 'Your ID for this request. Reuse it only to retry the same request; Odile returns the first result.' },
 					{ displayName: 'On Behalf Of', name: 'onBehalfOf', type: 'string', default: '', description: 'A company or person the caller represents (Leave Message)' },
 					{ displayName: 'Reason', name: 'reason', type: 'string', default: '', description: 'Why the booking is cancelled, up to 300 characters (Cancel Booking)' },
@@ -352,8 +410,10 @@ export class OdileDirect implements INodeType {
 		// A2A SendMessage or GetTask to one business. A task that ends in any state other than completed is returned as
 		// data (not_found, a refusal, a limit) so a workflow can branch on it, whatever the HTTP status; a protocol error
 		// stops the item.
-		const a2a = async (biz: string, method: 'SendMessage' | 'GetTask', params: IDataObject, itemIndex: number) => {
-			const response = await call('POST', `/a2a/v1/b/${encodeURIComponent(biz)}`, { jsonrpc: '2.0', id: 1, method, params }, undefined,
+		// biz null sends to the network endpoint itself (call_business needs no listed business).
+		const a2a = async (biz: string | null, method: 'SendMessage' | 'GetTask', params: IDataObject, itemIndex: number) => {
+			const path = biz === null ? '/a2a/v1' : `/a2a/v1/b/${encodeURIComponent(biz)}`;
+			const response = await call('POST', path, { jsonrpc: '2.0', id: 1, method, params }, undefined,
 				(_status, data) => data.jsonrpc === '2.0' && ('result' in data || 'error' in data));
 			if (response.error) {
 				throw new NodeApiError(this.getNode(), response.error as JsonObject, { itemIndex });
@@ -384,7 +444,7 @@ export class OdileDirect implements INodeType {
 			} as IDataObject;
 		};
 
-		const send = (biz: string, data: IDataObject, messageId: string, itemIndex: number) =>
+		const send = (biz: string | null, data: IDataObject, messageId: string, itemIndex: number) =>
 			a2a(biz, 'SendMessage', {
 				message: {
 					messageId: messageId || crypto.randomUUID(),
@@ -428,8 +488,16 @@ export class OdileDirect implements INodeType {
 							const card = typeof found.agent_card === 'string' ? /\/a2a\/v1\/b\/([^/?#]+)\/agent-card\.json/.exec(found.agent_card) : null;
 							result = { listed: true, ...(card ? { business_id: decodeURIComponent(card[1]) } : {}), ...found };
 						}
+					} else if (operation === 'getCallResult') {
+						// The status URL carries its own private token, so the API key is never sent with it, and only Odile's own
+						// call status address is accepted.
+						const statusUrl = (this.getNodeParameter('statusUrl', i) as string).trim();
+						if (!/^https:\/\/api\.odilelabs\.com\/a2a\/v1\/voice\/dv_[a-f0-9]{24}\?t=\S+$/.test(statusUrl)) {
+							throw new NodeOperationError(this.getNode(), 'Status URL must be the status_url that Call by Phone returned (https://api.odilelabs.com/a2a/v1/voice/...)', { itemIndex: i });
+						}
+						result = (await this.helpers.httpRequest({ method: 'GET', url: statusUrl, json: true, timeout: 30000 })) as IDataObject;
 					} else {
-						const biz = this.getNodeParameter('businessId', i) as string;
+						const biz = operation === 'callByPhone' ? null : (this.getNodeParameter('businessId', i) as string);
 						const extra = this.getNodeParameter('additionalFields', i, {}) as IDataObject;
 						const messageId = (extra.messageId as string) || '';
 						const who = () => ({
@@ -460,6 +528,26 @@ export class OdileDirect implements INodeType {
 								return option;
 							});
 							data = { skill: 'book_first_available', options, fallback: this.getNodeParameter('fallback', i, 'none') as string, ...who() };
+						} else if (operation === 'callByPhone') {
+							if (this.getNodeParameter('consent', i, false) !== true) {
+								throw new NodeOperationError(this.getNode(), 'Turn on "The Person Asked for This Call". Odile phones a business only when the person asked for it.', { itemIndex: i });
+							}
+							const purpose = this.getNodeParameter('purpose', i, 'message') as string;
+							const questions = purpose === 'information'
+								? (((this.getNodeParameter('questions', i, {}) as IDataObject).question as IDataObject[] | undefined) ?? [])
+									.map((question) => question.text as string)
+									.filter(Boolean)
+								: [];
+							data = {
+								skill: 'call_business',
+								number: this.getNodeParameter('number', i) as string,
+								business_name: this.getNodeParameter('businessName', i) as string,
+								...who(),
+								on_behalf_consent: true,
+								purpose,
+								...(questions.length ? { questions } : {}),
+								...(extra.maxSeconds ? { max_seconds: extra.maxSeconds } : {}),
+							};
 						} else if (operation === 'cancelBooking') {
 							data = {
 								skill: 'cancel_booking',
