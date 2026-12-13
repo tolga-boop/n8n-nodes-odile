@@ -201,6 +201,7 @@ export class OdileDirect implements INodeType {
 				displayName: 'Purpose',
 				name: 'purpose',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'Ask Questions', value: 'information', description: 'Ask up to five questions and return the answers' },
 					{ name: 'Leave a Message', value: 'message', description: 'Give the message to whoever answers, or leave it on voicemail' },
