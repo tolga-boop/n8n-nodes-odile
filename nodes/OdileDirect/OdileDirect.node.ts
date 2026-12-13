@@ -51,7 +51,7 @@ const businessId = (resource: string, operations: string[]): INodeProperties => 
 	type: 'string',
 	required: true,
 	default: '',
-	description: 'The business ID returned by the Look Up operation',
+	description: 'The business_id that Look Up returns, for example demo-club',
 	displayOptions: { show: { resource: [resource], operation: operations } },
 });
 
@@ -121,7 +121,7 @@ export class OdileDirect implements INodeType {
 					{ name: 'Cancel Booking', value: 'cancelBooking', action: 'Cancel a booking', description: 'Cancel a booking made through Odile Direct' },
 					{ name: 'Check Availability', value: 'checkAvailability', action: 'Check open times', description: 'Read open booking times at a business. Sends nothing to the business.' },
 					{ name: 'Leave Message', value: 'leaveMessage', action: 'Leave a business a message', description: 'Deliver a message to the business for a person' },
-					{ name: 'Look Up', value: 'lookUp', action: 'Look up a business by phone number', description: 'Find a business on Odile Direct by its phone number and see what it accepts' },
+					{ name: 'Look Up', value: 'lookUp', action: 'Look up a business by phone number', description: 'Find a business on Odile Direct by its phone number. Returns listed and business_id, or listed false with a claim link.' },
 				],
 				default: 'lookUp',
 			},
@@ -319,17 +319,42 @@ export class OdileDirect implements INodeType {
 		const items = this.getInputData();
 		const output: INodeExecutionData[] = [];
 
-		const call = async (method: IHttpRequestMethods, path: string, body?: IDataObject, qs?: IDataObject) => {
+		// Odile answers some expected outcomes with a 4xx status and a JSON body that says what to do next: a number that is
+		// not on Direct (404 with a claim link and the phone-call fallback) or a task the business refused (a JSON-RPC result
+		// whose state is not completed). n8n throws on any 4xx before a node can read the body, so the requests that pass
+		// `keep` take the full response and return the body as data when `keep` accepts it; any other failure (a bad key, a
+		// server error) still stops the item.
+		const call = async (
+			method: IHttpRequestMethods,
+			path: string,
+			body?: IDataObject,
+			qs?: IDataObject,
+			keep?: (status: number, data: IDataObject) => boolean,
+		) => {
 			const options: IHttpRequestOptions = { method, url: `${BASE_URL}${path}`, json: true, timeout: 30000 };
 			if (body) options.body = body;
 			if (qs) options.qs = qs;
-			return (await this.helpers.httpRequestWithAuthentication.call(this, 'odileApi', options)) as IDataObject;
+			if (!keep) {
+				return (await this.helpers.httpRequestWithAuthentication.call(this, 'odileApi', options)) as IDataObject;
+			}
+			options.ignoreHttpStatusErrors = true;
+			options.returnFullResponse = true;
+			const response = (await this.helpers.httpRequestWithAuthentication.call(this, 'odileApi', options)) as {
+				statusCode?: number;
+				body?: unknown;
+			};
+			const status = response.statusCode ?? 200;
+			const data = (response.body && typeof response.body === 'object' ? response.body : {}) as IDataObject;
+			if ((status >= 200 && status < 300) || keep(status, data)) return data;
+			throw new NodeApiError(this.getNode(), { ...data, httpCode: String(status) } as JsonObject, { httpCode: String(status) });
 		};
 
 		// A2A SendMessage or GetTask to one business. A task that ends in any state other than completed is returned as
-		// data (not_found, a refusal, a limit) so a workflow can branch on it; a protocol error stops the item.
+		// data (not_found, a refusal, a limit) so a workflow can branch on it, whatever the HTTP status; a protocol error
+		// stops the item.
 		const a2a = async (biz: string, method: 'SendMessage' | 'GetTask', params: IDataObject, itemIndex: number) => {
-			const response = await call('POST', `/a2a/v1/b/${encodeURIComponent(biz)}`, { jsonrpc: '2.0', id: 1, method, params });
+			const response = await call('POST', `/a2a/v1/b/${encodeURIComponent(biz)}`, { jsonrpc: '2.0', id: 1, method, params }, undefined,
+				(_status, data) => data.jsonrpc === '2.0' && ('result' in data || 'error' in data));
 			if (response.error) {
 				throw new NodeApiError(this.getNode(), response.error as JsonObject, { itemIndex });
 			}
@@ -394,7 +419,15 @@ export class OdileDirect implements INodeType {
 					}
 				} else if (resource === 'business') {
 					if (operation === 'lookUp') {
-						result = await call('GET', '/a2a/v1/resolve', undefined, { number: this.getNodeParameter('number', i) as string });
+						const found = await call('GET', '/a2a/v1/resolve', undefined, { number: this.getNodeParameter('number', i) as string },
+							(status, data) => status === 404 && data.error === 'not_found');
+						if (found.error === 'not_found') {
+							result = { listed: false, ...found };
+						} else {
+							// The business ID other operations need is only inside the agent card URL (/a2a/v1/b/<id>/agent-card.json).
+							const card = typeof found.agent_card === 'string' ? /\/a2a\/v1\/b\/([^/?#]+)\/agent-card\.json/.exec(found.agent_card) : null;
+							result = { listed: true, ...(card ? { business_id: decodeURIComponent(card[1]) } : {}), ...found };
+						}
 					} else {
 						const biz = this.getNodeParameter('businessId', i) as string;
 						const extra = this.getNodeParameter('additionalFields', i, {}) as IDataObject;

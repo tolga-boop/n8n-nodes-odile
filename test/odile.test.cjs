@@ -3,7 +3,12 @@ const assert = require('node:assert/strict');
 const { OdileDirect } = require('../dist/nodes/OdileDirect/OdileDirect.node.js');
 const { OdileApi } = require('../dist/credentials/OdileApi.credentials.js');
 
-// A minimal IExecuteFunctions: parameters by name, every request recorded, one canned response per call.
+// A canned response with an HTTP status; a plain object is a 200 with that body.
+const http = (statusCode, body) => ({ __http: true, statusCode, body });
+
+// A minimal IExecuteFunctions: parameters by name, every request recorded, one canned response per call. Like n8n, a
+// 4xx/5xx throws before the node sees the body unless the request sets ignoreHttpStatusErrors, and returnFullResponse
+// returns { statusCode, body }.
 function context(values, responses = [{}], { continueOnFail = false } = {}) {
 	const calls = [];
 	const queue = [...responses];
@@ -16,7 +21,13 @@ function context(values, responses = [{}], { continueOnFail = false } = {}) {
 		helpers: {
 			httpRequestWithAuthentication: async (credentialType, options) => {
 				calls.push({ credentialType, options });
-				return queue.length > 1 ? queue.shift() : queue[0];
+				const next = queue.length > 1 ? queue.shift() : queue[0];
+				const statusCode = next && next.__http ? next.statusCode : 200;
+				const body = next && next.__http ? next.body : next;
+				if (statusCode >= 400 && !options.ignoreHttpStatusErrors) {
+					throw Object.assign(new Error(`Request failed with status code ${statusCode}`), { httpCode: String(statusCode) });
+				}
+				return options.returnFullResponse ? { statusCode, body, headers: {} } : body;
 			},
 		},
 	};
@@ -42,14 +53,42 @@ test('node is usable as an AI tool and requires the Odile credential', () => {
 	assert.deepEqual(d.icon, { light: 'file:odile.svg', dark: 'file:odile.dark.svg' });
 });
 
-test('Look Up reads /a2a/v1/resolve with the number', async () => {
-	const ctx = context({ resource: 'business', operation: 'lookUp', number: '+15615550123' }, [{ biz: 'demo-club', name: 'Demo Club' }]);
+test('Look Up reads /a2a/v1/resolve with the number and returns listed and business_id', async () => {
+	const card = 'https://api.odilelabs.com/a2a/v1/b/demo-club/agent-card.json';
+	const ctx = context({ resource: 'business', operation: 'lookUp', number: '+15615550123' }, [{ agent_card: card, business: 'Demo Club' }]);
 	const out = await run(ctx);
 	assert.equal(ctx.calls[0].credentialType, 'odileApi');
 	assert.equal(ctx.calls[0].options.method, 'GET');
 	assert.equal(ctx.calls[0].options.url, 'https://api.odilelabs.com/a2a/v1/resolve');
 	assert.deepEqual(ctx.calls[0].options.qs, { number: '+15615550123' });
-	assert.deepEqual(out[0][0].json, { biz: 'demo-club', name: 'Demo Club' });
+	assert.deepEqual(out[0][0].json, { listed: true, business_id: 'demo-club', agent_card: card, business: 'Demo Club' });
+});
+
+test('Look Up on a number that is not on Direct returns listed false with the claim link instead of failing', async () => {
+	const notListed = {
+		error: 'not_found', message: 'This number is not on Odile Direct yet, so nothing can be sent to it here.',
+		claim_url: 'https://odilelabs.com/direct/claim?number=%2B12025550143', ai_calls: 'not_stated',
+		voice_fallback: { tool: 'call_business', available: false },
+	};
+	const ctx = context({ resource: 'business', operation: 'lookUp', number: '+12025550143' }, [http(404, notListed)]);
+	const out = await run(ctx);
+	assert.equal(ctx.calls[0].options.ignoreHttpStatusErrors, true);
+	assert.equal(ctx.calls[0].options.returnFullResponse, true);
+	assert.deepEqual(out[0][0].json, { listed: false, ...notListed });
+});
+
+test('a bad key still stops the item, or becomes an error item with Continue On Fail', async () => {
+	const values = { resource: 'business', operation: 'lookUp', number: '+15615550123' };
+	await assert.rejects(run(context(values, [http(401, { error: 'unauthorized' })])), (error) => error.httpCode === '401');
+	const out = await run(context(values, [http(401, { error: 'unauthorized' })], { continueOnFail: true }));
+	assert.ok(out[0][0].json.error);
+});
+
+test('account reads keep n8n\'s normal error handling', async () => {
+	const ctx = context({ resource: 'account', operation: 'get' }, [{ email: 'owner@example.com' }]);
+	await run(ctx);
+	assert.equal(ctx.calls[0].options.ignoreHttpStatusErrors, undefined);
+	assert.equal(ctx.calls[0].options.returnFullResponse, undefined);
 });
 
 test('Leave Message sends an A2A SendMessage with the take_message fields and merges the result', async () => {
@@ -104,6 +143,20 @@ test('a refused task comes back as data a workflow can branch on', async () => {
 	const ctx = context({ resource: 'business', operation: 'checkAvailability', businessId: 'b1', additionalFields: {} }, [refused]);
 	const out = await run(ctx);
 	assert.deepEqual(out[0][0].json, { task_id: 't2', state: 'TASK_STATE_REJECTED', completed: false, message: 'Allowance used', error: 'allowance_exhausted' });
+});
+
+test('a task refused with HTTP 404 (business not on Direct) still comes back as data', async () => {
+	const rejected = { jsonrpc: '2.0', id: 1, result: { task: { id: 't3', status: { state: 'TASK_STATE_REJECTED', message: { parts: [{ text: 'not_found' }] } },
+		artifacts: [{ parts: [{ data: { error: 'not_found' }, mediaType: 'application/json' }] }] } } };
+	const ctx = context({ resource: 'business', operation: 'checkAvailability', businessId: 'd', additionalFields: {} }, [http(404, rejected)]);
+	const out = await run(ctx);
+	assert.equal(ctx.calls[0].options.ignoreHttpStatusErrors, true);
+	assert.deepEqual(out[0][0].json, { task_id: 't3', state: 'TASK_STATE_REJECTED', completed: false, message: 'not_found', error: 'not_found' });
+});
+
+test('a server error on a business call still stops the item', async () => {
+	await assert.rejects(run(context({ resource: 'business', operation: 'checkAvailability', businessId: 'b1', additionalFields: {} }, [http(502, 'Bad gateway')])),
+		(error) => error.httpCode === '502');
 });
 
 test('a JSON-RPC error stops the item, or becomes an error item with Continue On Fail', async () => {

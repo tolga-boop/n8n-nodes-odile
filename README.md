@@ -16,7 +16,7 @@ Create an **Odile API** credential with your Odile developer API key from [odile
 
 **Business** (Odile Direct)
 
-- **Look Up**: find a business by its phone number (E.164) and see what it accepts. Free.
+- **Look Up**: find a business by its phone number (E.164) and see what it accepts. Free. Returns `listed: true` and the `business_id` the other operations take, or `listed: false` with a link where the business can claim its number.
 - **Check Availability**: read open booking times, optionally for one service or date. Sends nothing to the business.
 - **Leave Message**: deliver a message from a person (name, their own callback number, what they need) to the business.
 - **Book Slot**: book one slot exactly as Check Availability returned it.

@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-odile",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Odile for n8n: reach a business by its phone number with Odile Direct (look it up, check open times, leave a message, book, read replies) and read the calls and messages your Odile answering lines take.",
   "keywords": [
     "n8n-community-node-package",
