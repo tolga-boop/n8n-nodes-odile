@@ -1,5 +1,8 @@
 # n8n-nodes-odile
 
+**Watch one model for 30 days.** A workflow that runs every morning can cost more when the model price changes. [Compare model costs free](https://splitfetch.com/models) or [set up a SplitFetch budget watch](https://splitfetch.com/workspace?pkg=npm-n8n-nodes-odile#watchdog). A one-time $5 buys 100 credits for one watch. Review daily estimates in your workspace. Public rates only. No access to your bill, automatic blocking or renewal. The link identifies this package at checkout. Installing it sends no referral and starts no purchase.
+
+
 The Odile node for [n8n](https://n8n.io). Reach a business by its phone number with Odile Direct, and read the calls and messages your Odile answering lines take, from any workflow or AI agent.
 
 [Installation](#installation) · [Credentials](#credentials) · [Operations](#operations) · [Compatibility](#compatibility) · [Resources](#resources)
