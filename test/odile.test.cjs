@@ -266,3 +266,16 @@ test('account and Direct usage read their own endpoints', async () => {
 	await run(u);
 	assert.equal(u.calls[0].options.url, 'https://api.odilelabs.com/a2a/v1/usage');
 });
+
+// n8n Creator Portal review of 23 Dec 2026: the README must open with what the node does. A paid third-party promotion
+// (SplitFetch) in the lead section, or a tracking parameter anywhere, failed the review.
+test('README opens with the node and carries no third-party promotion or tracking link', () => {
+	const fs = require('node:fs');
+	const path = require('node:path');
+	const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+	assert.doesNotMatch(readme, /splitfetch/i);
+	assert.doesNotMatch(readme, /[?&]pkg=/i);
+	const lead = readme.split('\n').slice(0, 6).join('\n');
+	assert.match(lead, /^# /m);
+	assert.doesNotMatch(lead, /\$\d|credits|budget watch/i);
+});
