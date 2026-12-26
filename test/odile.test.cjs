@@ -279,3 +279,34 @@ test('README opens with the node and carries no third-party promotion or trackin
 	assert.match(lead, /^# /m);
 	assert.doesNotMatch(lead, /\$\d|credits|budget watch/i);
 });
+
+test('README trial uses one manual unauthenticated request to the isolated demo', () => {
+	const fs = require('node:fs');
+	const path = require('node:path');
+	const doc = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+	const workflow = JSON.parse(doc.split('```json\n')[1].split('\n```')[0]);
+	const [start, http, summary] = workflow.nodes;
+	assert.deepEqual(workflow.nodes.map(n => n.type), [
+		'n8n-nodes-base.manualTrigger', 'n8n-nodes-base.httpRequest', 'n8n-nodes-base.set',
+	]);
+	assert.deepEqual(workflow.connections, {
+		[start.name]: { main: [[{ node: http.name, type: 'main', index: 0 }]] },
+		[http.name]: { main: [[{ node: summary.name, type: 'main', index: 0 }]] },
+	});
+	assert.deepEqual(http.parameters, {
+		method: 'POST',
+		url: 'https://api.odilelabs.com/a2a/v1/quickstart',
+		authentication: 'none',
+		sendBody: true,
+		contentType: 'raw',
+		rawContentType: 'application/json',
+		body: '{}',
+		options: { timeout: 15000, redirect: { redirect: { followRedirects: false } } },
+	});
+	for (const node of workflow.nodes) {
+		assert.equal(node.credentials, undefined);
+		assert.equal(Boolean(node.retryOnFail), false);
+	}
+	assert.doesNotMatch(doc, /https?:[^\s)]*\?/i);
+	assert.match(doc, /-d '\{\}' https:\/\/api\.odilelabs\.com\/a2a\/v1\/quickstart\n/);
+});
