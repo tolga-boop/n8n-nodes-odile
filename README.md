@@ -39,7 +39,14 @@ Check **Account → Get Direct Usage** and get the payer's approval before spend
 
 ## Installation
 
-In n8n, open **Settings > Community Nodes**, select **Install**, and enter `n8n-nodes-odile`. See n8n's [community nodes guide](https://docs.n8n.io/integrations/community-nodes/installation/) for details.
+On n8n Cloud or a self-hosted instance, an owner or admin can install [**Odile**](https://n8n.io/integrations/odile/) for everyone on the instance.
+
+1. On the workflow canvas, select **+** and search for **Odile**.
+2. Under **More from the community**, open the **Odile** entry. Check that it’s the verified node, then select **Install**.
+
+If the entry is missing, check that **Verified community nodes** is enabled in [n8n’s instance settings](https://docs.n8n.io/integrations/community-nodes/installation/verified-install/).
+
+The installed node (`n8n-nodes-odile`) needs an Odile API key. To try Direct without a key or an installation, use the [fictional booking workflow](#try-a-fictional-booking-in-n8n) above.
 
 ## Credentials
 

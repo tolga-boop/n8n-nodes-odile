@@ -310,3 +310,11 @@ test('README trial uses one manual unauthenticated request to the isolated demo'
 	assert.doesNotMatch(doc, /https?:[^\s)]*\?/i);
 	assert.match(doc, /-d '\{\}' https:\/\/api\.odilelabs\.com\/a2a\/v1\/quickstart\n/);
 });
+
+test('README shows the verified node picker and the correct directory entry', () => {
+	const readme = require('node:fs').readFileSync(require.resolve('../README.md'), 'utf8');
+	assert.ok(readme.includes('https://n8n.io/integrations/odile/'));
+	assert.ok(readme.includes('search for **Odile**'));
+	assert.match(readme, /More from the community.+verified node.+Install/);
+	assert.doesNotMatch(readme, /permits unverified packages|only accepts verified packages/i);
+});
